@@ -64,6 +64,8 @@ def init_db():
     # Schema additions are idempotent; existing published rows and URLs stay put.
     from media import init_media_schema
     init_media_schema()
+    from engagement import init_schema
+    init_schema()
 
 
 def _title(value):
@@ -142,14 +144,20 @@ def published_by_slug(slug):
     ).fetchone())
 
 
-_EDIT_COLUMNS = "p.id, p.slug, e.title, e.body, p.published_at, p.archived_at, e.version, e.updated_at"
+_ENGAGEMENT_COLUMNS = """
+    COALESCE((SELECT views FROM post_engagement WHERE post_id = p.id), 0) AS view_count,
+    (SELECT COUNT(*) FROM post_upvotes WHERE post_id = p.id) AS upvote_count,
+    (SELECT COUNT(*) FROM post_downvotes WHERE post_id = p.id) AS downvote_count
+"""
+_EDIT_COLUMNS = "p.id, p.slug, e.title, e.body, p.published_at, p.archived_at, e.version, e.updated_at, " + _ENGAGEMENT_COLUMNS
 
 
 def editor_list_posts():
     """Private list includes autosaved working titles without exposing their body."""
-    rows = get_db().execute("""
+    rows = get_db().execute(f"""
         SELECT p.id, p.slug, COALESCE(e.title, p.title) AS title,
                p.published_at, p.archived_at, e.version, e.updated_at,
+               {_ENGAGEMENT_COLUMNS},
                CASE WHEN p.archived_at IS NOT NULL THEN 'archived'
                     WHEN p.published_at IS NOT NULL THEN 'published' ELSE 'draft' END AS status
         FROM posts AS p LEFT JOIN post_edits AS e ON e.post_id = p.id

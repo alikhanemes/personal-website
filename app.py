@@ -12,6 +12,7 @@ import auth
 import media
 import newsletter
 import operations
+import engagement
 from rendering import render_body
 
 
@@ -73,6 +74,7 @@ def create_app(test_config=None):
     auth.init_app(app)
     newsletter.init_app(app)
     operations.init_app(app)
+    engagement.init_app(app)
 
     @app.before_request
     def restore_and_production_guard():
@@ -118,8 +120,11 @@ def create_app(test_config=None):
     @app.get("/")
     def main():
         post = posts.latest_published()
+        if post:
+            engagement.record_view(post['id'])
         return render_template(
-            "article.html", post=post, body=article_body(post) if post else "", active="main"
+            "article.html", post=post, body=article_body(post) if post else "", active="main",
+            engagement=engagement.public_summary(post['id']) if post else None,
         )
 
     @app.get("/posts")
@@ -131,7 +136,9 @@ def create_app(test_config=None):
         post = posts.published_by_slug(slug)
         if post is None:
             abort(404)
-        return render_template("article.html", post=post, body=article_body(post), active=None)
+        engagement.record_view(post['id'])
+        return render_template("article.html", post=post, body=article_body(post), active=None,
+                               engagement=engagement.public_summary(post['id']))
 
     @app.get('/media/<upload_id>')
     def public_media(upload_id):

@@ -122,6 +122,35 @@ See [Cloudflare's pricing](https://developers.cloudflare.com/durable-objects/pla
 Email uses the existing outbox through a one-minute Cloudflare Cron trigger;
 there are no background threads or paid background services.
 
+## Article engagement
+
+The engagement tables are added automatically by the normal application schema
+initialization after rebuilding and deploying the Worker. Keep the existing
+Worker, Durable Object binding and instance key. No new D1 database, Wrangler
+migration, secret or data import is needed. `scripts/build-cloudflare.py` includes
+the engagement module alongside the Flask routes.
+
+Views and downvote totals are private in the authenticated `/shygarma` article
+list. Public pages and voting APIs expose only upvote totals and the visitor's
+own upvote/downvote state. Reading the featured article on Main or opening an
+article permalink counts one view per browser, per article, per 30 minutes.
+HEAD requests and repeat reads in that window
+do not increment totals or rewrite durable storage. Views begin at zero when the
+feature is first installed; historical traffic cannot be reconstructed.
+
+Anonymous visitors can choose one upvote or downvote per article using a browser
+cookie. Choosing the other direction replaces the previous vote; clicking the
+selected direction again clears it. The public total counts current upvotes,
+while downvote totals remain private. The downvote button shows only its selected
+state. Existing overlapping choices retain the more recent selection on upgrade.
+The database stores a hash of its random identifier, never an IP address.
+Clearing the cookie or changing browsers creates a new visitor. Expired view
+deduplication records are removed on the next counted read, while view totals and
+both vote types survive restarts and code deploys in the existing database. Each
+counted read or changed vote persists only changed 64 KiB database chunks through the
+same atomic storage adapter and counts toward the existing storage/write budget.
+The editor's newsletter total includes confirmed readers who have not unsubscribed.
+
 ## Back up and restore
 
 Backups include private drafts and subscriber addresses. Keep them outside Git,

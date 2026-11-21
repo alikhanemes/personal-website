@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Write · Alikhan Zarubay{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{{ url_for('editor_css', tab=editor_config.tabToken) }}&v=theme-1">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('editor_css', tab=editor_config.tabToken) }}&v=engagement-2">{% endblock %}
 {% block content %}
 <section class="writing-room" aria-label="Private article editor">
   <div class="writing-topline">
@@ -15,12 +15,13 @@
     <label for="post-picker">Your articles</label>
     <select id="post-picker"><option value="">Choose an article</option></select>
     <button id="new-post" type="button">New draft</button>
+    <p id="newsletter-subscribers" class="newsletter-subscribers">Newsletter subscribers: <strong>{{ editor_config.subscriberCount | default(0) }}</strong></p>
   </div>
   <div id="editor-message" class="editor-message" role="alert" hidden></div>
   <div id="cleanup-panel" class="operation-panel" role="status" hidden><p id="cleanup-status"></p><button id="retry-cleanup" type="button" hidden>Retry file cleanup</button></div>
   <div id="empty-editor" class="empty-editor"><p>Start a new draft, or reopen an article above. Drafts and unsent changes stay private.</p></div>
   <div id="editing-panel" hidden>
-    <div class="editor-meta"><span id="post-kind">Draft</span><span id="post-url"></span></div>
+    <div class="editor-meta"><span id="post-kind">Draft</span><span id="post-url"></span><span id="post-engagement"></span></div>
     <label class="sr-only" for="post-title">Article title</label>
     <input id="post-title" class="post-title-input" placeholder="Article title" maxlength="300" autocomplete="off">
     <div class="editor-toolbar" role="toolbar" aria-label="Article formatting">

@@ -1,6 +1,7 @@
 """Storage contracts needed when the Worker process is evicted or redeployed."""
 import copy
 import importlib.util
+import json
 from pathlib import Path
 import sqlite3
 import shutil
@@ -169,6 +170,93 @@ class StorageTests(unittest.TestCase):
                 self.files.stage_upload('c' * 32 + '.png', b'too large')
         self.assertFalse(self.files.poisoned)
         self.assertEqual(self.files.staged, {})
+
+    def test_legacy_article_engagement_and_subscribers_survive_durable_restart(self):
+        from app import create_app
+        import newsletter
+        import posts
+
+        # Simulate a hosted database saved by the release before engagement.
+        body = json.dumps({'type': 'doc', 'content': [
+            {'type': 'paragraph', 'content': [{'type': 'text', 'text': 'Existing article body.'}]}
+        ]})
+        db = self.connect()
+        db.execute('''CREATE TABLE posts (
+            id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+            body TEXT NOT NULL, published_at TEXT
+        )''')
+        original = (1, 'existing-article', 'Existing article', body, '2026-01-01T00:00:00.000000Z')
+        db.execute('INSERT INTO posts VALUES (?,?,?,?,?)', original)
+        db.commit()
+        db.close()
+
+        def application():
+            return create_app({'TESTING': True, 'DATA_DIR': str(self.directory),
+                               'PUBLIC_ENABLED': True, 'DATABASE_FACTORY': self.files.connect})
+
+        app = application()
+        client = app.test_client()
+        response = client.get('/posts/existing-article')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('view_count', response.get_data(as_text=True))
+        response = client.put('/posts/existing-article/upvote', json={'upvoted': True},
+                              headers={'Origin': 'http://localhost'})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        self.assertEqual(response.get_json(), {'upvotes': 1, 'upvoted': True, 'downvoted': False})
+        response = client.put('/posts/existing-article/downvote', json={'downvoted': True},
+                              headers={'Origin': 'http://localhost'})
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        # A downvote replaces this visitor's upvote. Its total stays private.
+        self.assertEqual(response.get_json(), {'upvotes': 0, 'upvoted': False, 'downvoted': True})
+        visitor = client.get_cookie('blog_visitor')
+        self.assertIsNotNone(visitor)
+        with app.app_context():
+            db = posts.get_db()
+            # Subscriber state stays private and does not require an email send.
+            db.execute('INSERT INTO subscriptions (email, created_at, confirmed_at) VALUES (?, ?, ?)',
+                       ('durable-test@example.com', 1767225600, 1767225600))
+            db.commit()
+            metrics = posts.editor_list_posts()[0]
+            self.assertEqual(metrics['view_count'], 1)
+            self.assertEqual(metrics['upvote_count'], 0)
+            self.assertEqual(metrics['downvote_count'], 1)
+            self.assertEqual(newsletter.subscriber_count(), 1)
+
+        # A new Object restores only acknowledged database bytes and re-runs
+        # application migrations. The visitor's state must still be idempotent.
+        self.files = storage.DurableFiles(self.directory, self.backend)
+        restarted = application()
+        replay = restarted.test_client()
+        replay.set_cookie('blog_visitor', visitor.value)
+        writes = len(self.backend.calls)
+        self.assertEqual(replay.get('/posts/existing-article').status_code, 200)
+        self.assertEqual(len(self.backend.calls), writes, 'A repeat view must not rewrite durable storage.')
+        with restarted.app_context():
+            metrics = posts.editor_list_posts()[0]
+            self.assertEqual(metrics['upvote_count'], 0)
+            self.assertEqual(metrics['downvote_count'], 1)
+        response = replay.put('/posts/existing-article/upvote', json={'upvoted': True},
+                              headers={'Origin': 'http://localhost'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {'upvotes': 1, 'upvoted': True, 'downvoted': False})
+        with restarted.app_context():
+            db = posts.get_db()
+            self.assertEqual(tuple(db.execute('SELECT id,slug,title,body,published_at FROM posts').fetchone()), original)
+            metrics = posts.editor_list_posts()[0]
+            self.assertEqual(metrics['view_count'], 1)
+            self.assertEqual(metrics['upvote_count'], 1)
+            self.assertEqual(metrics['downvote_count'], 0)
+            self.assertEqual(newsletter.subscriber_count(), 1)
+
+        response = replay.put('/posts/existing-article/downvote', json={'downvoted': False},
+                              headers={'Origin': 'http://localhost'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {'upvotes': 1, 'upvoted': True, 'downvoted': False})
+        with restarted.app_context():
+            metrics = posts.editor_list_posts()[0]
+            self.assertEqual(metrics['view_count'], 1)
+            self.assertEqual(metrics['upvote_count'], 1)
+            self.assertEqual(metrics['downvote_count'], 0)
 
 
 if __name__ == '__main__':

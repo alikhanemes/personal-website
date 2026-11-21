@@ -6,7 +6,7 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / 'cloudflare' / 'src'
-SOURCES = ('app.py', 'auth.py', 'editor_routes.py', 'media.py', 'newsletter.py',
+SOURCES = ('app.py', 'auth.py', 'editor_routes.py', 'engagement.py', 'media.py', 'newsletter.py',
            'operations.py', 'posts.py', 'rendering.py', 'sample_posts.py', 'subscription_routes.py')
 
 

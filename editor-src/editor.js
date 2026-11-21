@@ -54,6 +54,8 @@ async function json(path, options = {}) {
 }
 
 const postFrom = (result) => result.post || result;
+const countValue = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+const metricLabel = (value, label) => `${countValue(value).toLocaleString()} ${label}${countValue(value) === 1 ? '' : 's'}`;
 function message(text = '') {
   $('#editor-message').textContent = text;
   $('#editor-message').hidden = !text;
@@ -232,7 +234,10 @@ function refreshPicker() {
   ]) {
     const group = document.createElement('optgroup');
     group.label = label;
-    for (const article of articles.filter(matches)) group.append(new Option(article.title || 'Untitled draft', String(article.id)));
+    for (const article of articles.filter(matches)) {
+      const label = `${article.title || 'Untitled draft'} · ${metricLabel(article.view_count, 'view')}`;
+      group.append(new Option(label, String(article.id)));
+    }
     if (group.childElementCount) picker.append(group);
   }
   picker.value = current ? String(current.id) : '';
@@ -270,6 +275,7 @@ function displayPost(post) {
 function updateMeta() {
   if (!current) return;
   $('#post-kind').textContent = current.archived_at ? 'Archived article · private working copy' : current.published_at ? 'Published article · private working copy' : 'Private draft';
+  $('#post-engagement').textContent = `${metricLabel(current.view_count, 'view')} · ${metricLabel(current.upvote_count, 'upvote')} · ${metricLabel(current.downvote_count, 'downvote')}`;
   $('#publish-post').textContent = current.published_at ? 'Update' : 'Publish';
   const url = $('#post-url');
   url.replaceChildren();
@@ -304,6 +310,7 @@ async function save() {
     current = { ...current, ...post };
     savedRevision = snapshotRevision;
     rememberPost(current);
+    updateMeta();
     $('#retry-save').hidden = true;
     status(revision === savedRevision ? savedStatus() : 'Saving newer changes…');
   }).catch((error) => {

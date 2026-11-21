@@ -9,6 +9,8 @@
 .draft-picker { border-bottom: 1px solid var(--line); padding-bottom: 1.25rem; margin-bottom: 1.6rem; }
 .draft-picker label { font-size: .875rem; color: var(--muted); }
 .draft-picker select { flex: 1; min-width: 8rem; max-width: 100%; }
+.newsletter-subscribers { flex-basis: 100%; margin: .1rem 0 0; color: var(--muted); font-size: .875rem; }
+.newsletter-subscribers strong { color: var(--ink); font-weight: 600; }
 .editor-message { background: var(--warning); border: 1px solid var(--warning-border); padding: .75rem 1rem; margin-bottom: 1rem; overflow-wrap: anywhere; }
 .editor-meta { display: flex; gap: 1rem; flex-wrap: wrap; font-size: .875rem; color: var(--muted); margin-bottom: .65rem; overflow-wrap: anywhere; }
 .post-title-input { font: 400 2.45rem/1.15 Georgia, serif; width: 100%; border: 0; border-bottom: 1px solid transparent; padding: .3rem 0 .6rem; color: var(--ink); letter-spacing: -.025em; background: var(--paper); margin: 0 0 1.1rem; }

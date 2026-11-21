@@ -83,6 +83,14 @@ def init_schema():
     get_db().commit()
 
 
+def subscriber_count():
+    """Only confirmed readers who are still subscribed belong to the audience."""
+    return get_db().execute("""
+        SELECT COUNT(*) FROM subscriptions
+        WHERE confirmed_at IS NOT NULL AND unsubscribed_at IS NULL
+    """).fetchone()[0]
+
+
 def _digest(value):
     return hashlib.sha256(value.encode('utf-8')).hexdigest()
 
