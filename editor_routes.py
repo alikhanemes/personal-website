@@ -26,7 +26,8 @@ def register_editor(app):
         if g.admin_session is None:
             auth.new_session()
         return render_template('signin.html', active=None, csrf=g.admin_session['csrf'],
-                               configured=bool(auth.admin_hash()), auth_bridge=False)
+                               configured=bool(auth.admin_hash()), auth_bridge=False,
+                               expired=request.args.get('expired') == '1')
 
     @app.post('/shygarma/login')
     def editor_login():
@@ -36,11 +37,24 @@ def register_editor(app):
     @app.get('/shygarma/status')
     @auth.private
     def editor_status():
+        auth.record_activity()
         return jsonify(csrf=g.admin_session['csrf'], tabToken=auth.tab_id())
+
+    @app.post('/shygarma/activity')
+    @auth.private
+    def editor_activity():
+        auth.record_activity()
+        return jsonify(idleRemainingMs=auth.idle_remaining_ms())
+
+    @app.get('/shygarma/idle')
+    @auth.private
+    def editor_idle_state():
+        return jsonify(idleRemainingMs=auth.idle_remaining_ms())
 
     @app.post('/shygarma/navigation')
     @auth.private
     def navigation_ticket():
+        auth.record_activity()
         ticket = secrets.token_urlsafe(32)
         db = posts.get_db()
         db.execute('DELETE FROM navigation_tickets WHERE expires_at < ?', (time.time(),))
@@ -63,6 +77,7 @@ def register_editor(app):
         db.commit()
         if row is None or not g.admin_session['authenticated']:
             abort(401)
+        auth.record_activity()
         return jsonify(csrf=g.admin_session['csrf'], tabToken=binding)
 
     @app.post('/shygarma/logout')
@@ -72,6 +87,7 @@ def register_editor(app):
         key = g.admin_session['token_hash']
         db.execute('DELETE FROM tab_unlocks WHERE session_hash=?', (key,))
         db.execute('DELETE FROM navigation_tickets WHERE session_hash=?', (key,))
+        db.execute('DELETE FROM admin_session_activity WHERE session_hash=?', (key,))
         db.execute('DELETE FROM admin_sessions WHERE token_hash=?', (key,))
         db.commit()
         response = jsonify(ok=True)
@@ -84,6 +100,8 @@ def register_editor(app):
         config = dict(csrf=g.admin_session['csrf'], tabToken=auth.tab_id(), apiBase='/shygarma/api',
                       post=None, posts=posts.editor_list_posts(), maxImageBytes=media.MAX_UPLOAD_BYTES,
                       subscriberCount=newsletter.subscriber_count(),
+                      idleTimeoutMs=app.config['SESSION_IDLE_TIMEOUT'] * 1000,
+                      idleRemainingMs=auth.idle_remaining_ms(),
                       maxImagePixels=app.config.get('MAX_IMAGE_PIXELS', media.MAX_IMAGE_PIXELS))
         return render_template('editor.html', editor_config=config, active=None, auth_bridge=True)
 

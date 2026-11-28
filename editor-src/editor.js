@@ -10,6 +10,18 @@ delete window.EDITOR_CONFIG;
 const $ = (selector) => document.querySelector(selector);
 const emptyBody = () => ({ type: 'doc', content: [{ type: 'paragraph' }] });
 const apiBase = config.apiBase || '/shygarma/api';
+const idleTimeoutMs = Number.isFinite(config.idleTimeoutMs) && config.idleTimeoutMs > 0 ? config.idleTimeoutMs : 7 * 60 * 1000;
+const configuredIdleRemainingMs = Number(config.idleRemainingMs);
+const initialIdleRemainingMs = Number.isFinite(configuredIdleRemainingMs)
+  ? Math.max(0, Math.min(idleTimeoutMs, configuredIdleRemainingMs)) : idleTimeoutMs;
+const activityChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('shygarma-activity') : null;
+let latestActivityAt = Date.now() - (idleTimeoutMs - initialIdleRemainingMs);
+let idleDeadline = Date.now() + initialIdleRemainingMs;
+let lastHeartbeatAt = latestActivityAt;
+const activityHeartbeatIntervalMs = 5000;
+let activityPromise = null;
+let idleTimer = null;
+let sessionExpired = false;
 let current = null;
 let articles = config.posts || [];
 let revision = 0;
@@ -34,6 +46,8 @@ class ApiError extends Error {
 }
 
 async function request(path, options = {}) {
+  if (activityPromise) await activityPromise;
+  if (sessionExpired) throw new ApiError('Your editor session has expired. Sign in again to continue.', 401);
   const headers = new Headers(options.headers || {});
   headers.set('X-CSRF-Token', config.csrf);
   headers.set('X-Tab-Token', config.tabToken);
@@ -43,11 +57,106 @@ async function request(path, options = {}) {
     let detail;
     try { detail = await response.json(); } catch { /* HTML login/error responses are not shown as markup. */ }
     let message = detail?.error || detail?.message || `Request failed (${response.status}).`;
-    if (response.status === 401 || response.status === 403) message = 'Your private session or tab verification expired. Reload /shygarma to verify again. Any unsaved text is still in this tab.';
+    if (response.status === 401) {
+      expireEditorSession();
+      message = 'Your private session expired. Sign in again to continue.';
+    } else if (response.status === 403) message = 'Your tab verification expired. Reload /shygarma to verify again.';
     throw new ApiError(message, response.status);
   }
   return response;
 }
+
+function expireEditorSession() {
+  if (sessionExpired) return;
+  sessionExpired = true;
+  clearTimeout(idleTimer);
+  activityChannel?.close();
+  window.name = '';
+  window.location.replace('/shygarma?expired=1');
+}
+
+function scheduleIdleCheck() {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(checkIdleWithServer, Math.max(0, idleDeadline - Date.now()));
+}
+
+async function checkIdleWithServer() {
+  if (sessionExpired) return;
+  if (Date.now() < idleDeadline) { scheduleIdleCheck(); return; }
+  try {
+    const response = await fetch('/shygarma/idle', {
+      credentials: 'same-origin', cache: 'no-store',
+      headers: { 'X-CSRF-Token': config.csrf, 'X-Tab-Token': config.tabToken },
+    });
+    if (response.status === 401 || response.status === 403) { expireEditorSession(); return; }
+    if (!response.ok) throw new Error('The idle status could not be checked.');
+    const result = await response.json();
+    const remaining = Math.max(0, Math.min(idleTimeoutMs, Number(result.idleRemainingMs) || 0));
+    if (remaining <= 0) { expireEditorSession(); return; }
+    latestActivityAt = Date.now() - (idleTimeoutMs - remaining);
+    idleDeadline = Date.now() + remaining;
+    activityChannel?.postMessage({ at: latestActivityAt });
+    scheduleIdleCheck();
+  } catch {
+    if (sessionExpired) return;
+    message('The editor cannot confirm your session timeout. Reconnect to continue safely.');
+    idleTimer = setTimeout(checkIdleWithServer, 15000);
+  }
+}
+
+function markDirectActivity() {
+  if (sessionExpired) return;
+  const now = Date.now();
+  if (now > latestActivityAt) {
+    latestActivityAt = now;
+    idleDeadline = now + idleTimeoutMs;
+    scheduleIdleCheck();
+    activityChannel?.postMessage({ at: now });
+  }
+  if (now - lastHeartbeatAt < activityHeartbeatIntervalMs || activityPromise) return;
+  lastHeartbeatAt = now;
+  activityPromise = (async () => {
+    const response = await fetch('/shygarma/activity', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'X-CSRF-Token': config.csrf, 'X-Tab-Token': config.tabToken },
+      body: '{}',
+    });
+    if (response.status === 401 || response.status === 403) {
+      expireEditorSession();
+      throw new ApiError('Your private session or tab verification expired.', response.status);
+    }
+    if (!response.ok) throw new ApiError('The session activity could not be recorded.', response.status);
+    const result = await response.json();
+    lastHeartbeatAt = Date.now();
+    const remaining = Math.max(0, Math.min(idleTimeoutMs, Number(result.idleRemainingMs) || 0));
+    latestActivityAt = Date.now() - (idleTimeoutMs - remaining);
+    idleDeadline = Date.now() + remaining;
+    activityChannel?.postMessage({ at: latestActivityAt });
+    scheduleIdleCheck();
+  })().catch(error => {
+    lastHeartbeatAt = 0;
+    throw error;
+  }).finally(() => { activityPromise = null; });
+  activityPromise.catch(() => {});
+}
+
+activityChannel?.addEventListener('message', event => {
+  const at = event.data?.at;
+  if (!Number.isFinite(at) || at <= latestActivityAt || Date.now() - at >= idleTimeoutMs) return;
+  latestActivityAt = at;
+  idleDeadline = at + idleTimeoutMs;
+  scheduleIdleCheck();
+});
+for (const type of ['pointerdown', 'pointermove', 'keydown', 'input', 'change', 'wheel', 'touchstart']) {
+  document.addEventListener(type, markDirectActivity, { capture: true, passive: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && Date.now() >= idleDeadline) checkIdleWithServer();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) checkIdleWithServer();
+});
+scheduleIdleCheck();
 
 async function json(path, options = {}) {
   const response = await request(path, options);

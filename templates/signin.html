@@ -5,6 +5,7 @@
 <section class="signin-panel">
   <h1>Writing room</h1>
   <p class="signin-intro">Verify your password to unlock this tab.</p>
+  {% if expired %}<p class="signin-intro">Your editor session ended. Verify again to continue.</p>{% endif %}
   {% if not configured %}<p>First, run <code>python -m flask --app app set-admin</code> locally to configure your admin password.</p>{% endif %}
   <form id="signin-form">
     <label for="admin-password">Admin password</label>

@@ -38,6 +38,7 @@ def create_app(test_config=None):
         DATA_DIR=os.environ.get("BLOG_DATA_DIR", str(Path(app.root_path) / "data")),
         TELEGRAM_URL=os.environ.get("BLOG_TELEGRAM_URL", "https://t.me/+ncnRjIBCYVA2N2Yy"),
         SESSION_TTL=12 * 60 * 60,
+        SESSION_IDLE_TIMEOUT=7 * 60,
         LOGIN_LIMIT=5,
         LOGIN_WINDOW=15 * 60,
         PRODUCTION=production,

@@ -27,6 +27,9 @@ def init_schema():
             token_hash TEXT PRIMARY KEY, csrf TEXT NOT NULL,
             expires_at REAL NOT NULL, authenticated INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS admin_session_activity (
+            session_hash TEXT PRIMARY KEY, last_activity_at REAL NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS tab_unlocks (
             session_hash TEXT NOT NULL, tab_id TEXT NOT NULL,
             PRIMARY KEY (session_hash, tab_id)
@@ -37,23 +40,46 @@ def init_schema():
         );
         CREATE TABLE IF NOT EXISTS login_attempts (address TEXT NOT NULL, attempted_at REAL NOT NULL);
     """)
+    now = time.time()
+    # Start the idle timeout for existing authenticated sessions when this
+    # schema is first installed; all later activity is recorded explicitly.
+    get_db().execute("""
+        INSERT OR IGNORE INTO admin_session_activity (session_hash, last_activity_at)
+        SELECT token_hash, ? FROM admin_sessions WHERE authenticated = 1
+    """, (now,))
+    get_db().commit()
 
 
 def load_session():
     g.admin_session = None
     cookie = request.cookies.get(COOKIE, "")
     if cookie and len(cookie) < 200:
-        row = get_db().execute("SELECT * FROM admin_sessions WHERE token_hash = ? AND expires_at > ?", (digest(cookie), time.time())).fetchone()
+        now = time.time()
+        row = get_db().execute("SELECT * FROM admin_sessions WHERE token_hash = ? AND expires_at > ?", (digest(cookie), now)).fetchone()
         if row:
-            g.admin_session = dict(row)
+            session = dict(row)
+            if session["authenticated"]:
+                activity = get_db().execute(
+                    "SELECT last_activity_at FROM admin_session_activity WHERE session_hash = ?",
+                    (session["token_hash"],),
+                ).fetchone()
+                idle_timeout = current_app.config["SESSION_IDLE_TIMEOUT"]
+                if activity is None or now - activity["last_activity_at"] >= idle_timeout:
+                    revoke_session(session["token_hash"])
+                    g.expired_admin_session = True
+                    return
+            g.admin_session = session
 
 
 def new_session(authenticated=False):
     token = secrets.token_urlsafe(32)
+    now = time.time()
     row = dict(token_hash=digest(token), csrf=secrets.token_urlsafe(32),
-               expires_at=time.time() + current_app.config["SESSION_TTL"], authenticated=int(authenticated))
+               expires_at=now + current_app.config["SESSION_TTL"], authenticated=int(authenticated))
     db = get_db()
-    db.execute("INSERT INTO admin_sessions VALUES (:token_hash,:csrf,:expires_at,:authenticated)", row)
+    db.execute("INSERT INTO admin_sessions (token_hash,csrf,expires_at,authenticated) VALUES (:token_hash,:csrf,:expires_at,:authenticated)", row)
+    if authenticated:
+        db.execute("INSERT OR REPLACE INTO admin_session_activity VALUES (?,?)", (row["token_hash"], now))
     db.commit()
     g.admin_session = row
     g.new_session_cookie = token
@@ -70,6 +96,45 @@ def unlocked():
     return bool(session and session["authenticated"] and tab_id() and get_db().execute(
         "SELECT 1 FROM tab_unlocks WHERE session_hash = ? AND tab_id = ?", (session["token_hash"], tab_id())
     ).fetchone())
+
+
+def record_activity():
+    session = getattr(g, "admin_session", None)
+    if not session or not session["authenticated"]:
+        abort(401)
+    now = time.time()
+    cursor = get_db().execute(
+        "UPDATE admin_session_activity SET last_activity_at = ? WHERE session_hash = ?",
+        (now, session["token_hash"]),
+    )
+    if cursor.rowcount != 1:
+        get_db().commit()
+        abort(401)
+    get_db().commit()
+    return now
+
+
+def idle_remaining_ms():
+    session = getattr(g, "admin_session", None)
+    if not session or not session["authenticated"]:
+        return 0
+    row = get_db().execute(
+        "SELECT last_activity_at FROM admin_session_activity WHERE session_hash = ?",
+        (session["token_hash"],),
+    ).fetchone()
+    if row is None:
+        return 0
+    remaining = current_app.config["SESSION_IDLE_TIMEOUT"] - (time.time() - row["last_activity_at"])
+    return max(0, int(remaining * 1000))
+
+
+def revoke_session(session_hash):
+    db = get_db()
+    db.execute("DELETE FROM tab_unlocks WHERE session_hash = ?", (session_hash,))
+    db.execute("DELETE FROM navigation_tickets WHERE session_hash = ?", (session_hash,))
+    db.execute("DELETE FROM admin_session_activity WHERE session_hash = ?", (session_hash,))
+    db.execute("DELETE FROM admin_sessions WHERE token_hash = ?", (session_hash,))
+    db.commit()
 
 
 def check_csrf():
@@ -108,7 +173,7 @@ def admin_hash():
 
 def revoke_all():
     db = get_db()
-    for table in ("admin_sessions", "tab_unlocks", "navigation_tickets"):
+    for table in ("admin_sessions", "tab_unlocks", "navigation_tickets", "admin_session_activity"):
         db.execute(f"DELETE FROM {table}")
     db.commit()
 
@@ -143,6 +208,7 @@ def login(password, binding):
     db.execute("INSERT OR IGNORE INTO tab_unlocks VALUES (?,?)", (g.admin_session["token_hash"], binding))
     db.execute("DELETE FROM login_attempts WHERE address = ?", (address,))
     db.commit()
+    record_activity()
     return jsonify(csrf=g.admin_session["csrf"], tabToken=binding)
 
 

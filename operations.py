@@ -287,7 +287,7 @@ def restore_data(source, *, deletions_path=None):
                 db.execute("DELETE FROM posts WHERE id = ?", (row["id"],))
                 removed += 1
             db.execute("INSERT OR REPLACE INTO deleted_posts VALUES (?, ?)", (slug, deleted_at))
-        for table in ("admin_sessions", "tab_unlocks", "navigation_tickets", "login_attempts"):
+        for table in ("admin_sessions", "tab_unlocks", "navigation_tickets", "admin_session_activity", "login_attempts"):
             db.execute("DELETE FROM " + table)
         db.execute("""UPDATE email_jobs SET status='skipped',last_error='Restored backup: explicit review required',
                       lease_until=NULL,lease_token=NULL WHERE status NOT IN ('sent','skipped')""")

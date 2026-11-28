@@ -65,11 +65,12 @@ initial free adapter has a 16 MiB total image budget; see the hosting limits.
 Draft/archived images stay private unless another public article
 references them.
 
-Sessions expire after 12 hours, are revocable, and use HttpOnly cookies. Private
-requests require an unlocked tab; writes require CSRF protection. Reload keeps a
-valid unlocked tab open; fresh tabs ask for verification. Passwords/session
-credentials never enter browser web storage. set-admin and revoke-sessions
-revoke existing sessions. [Tab behavior and verification limits](docs/verification.md)
+Admin sessions expire after 7 minutes without direct activity in the editor and
+after 12 hours regardless of activity. They are revocable and use HttpOnly
+cookies. Private requests require an unlocked tab; writes require CSRF protection.
+Reload keeps a valid unlocked tab open; fresh tabs ask for verification.
+Passwords/session credentials never enter browser web storage. set-admin and
+revoke-sessions revoke existing sessions. [Tab behavior and verification limits](docs/verification.md)
 include browser recovery differences.
 
 ## Email, hosting, and recovery
