@@ -50,29 +50,53 @@ class EngagementTests(unittest.TestCase):
         return (client or self.client).put("/posts/" + slug + "/downvote", json={"downvoted": active},
                                           headers=headers or {"Origin": "http://localhost"})
 
+    def read(self, *, client=None, slug="latest-article"):
+        return (client or self.client).put('/posts/' + slug + '/read', json={'completed': True},
+                                          headers={'Origin': 'http://localhost'})
+
     def test_home_and_permalink_share_a_deduplicated_view_window(self):
         with patch("engagement.time.time", return_value=10000):
             self.assertEqual(self.client.get("/").status_code, 200)
+            self.assertEqual(self.totals()['view_count'], 0)
+            token = self.client.get_cookie(engagement.COOKIE).value
+            self.assertEqual(self.read().status_code, 204)
+            self.assertEqual(self.client.get_cookie(engagement.COOKIE).value, token)
             self.assertEqual(self.client.get("/posts/latest-article").status_code, 200)
+            self.read()
             self.assertEqual(self.client.get("/").status_code, 200)
         self.assertEqual(self.totals(), {"view_count": 1, "upvote_count": 0, "downvote_count": 0})
         with patch("engagement.time.time", return_value=10000 + engagement.VIEW_WINDOW - 1):
-            self.client.get("/posts/latest-article")
+            self.read()
         self.assertEqual(self.totals()["view_count"], 1)
         with patch("engagement.time.time", return_value=10000 + engagement.VIEW_WINDOW):
-            self.client.get("/posts/latest-article")
+            self.read()
         self.assertEqual(self.totals()["view_count"], 2)
         with self.app.app_context():
             self.assertEqual(posts.get_db().execute("SELECT COUNT(*) FROM post_view_visits").fetchone()[0], 1)
 
     def test_visitors_and_articles_count_independently(self):
-        self.client.get("/")
-        self.app.test_client().get("/")
-        self.client.get("/posts/older-article")
+        self.read()
+        self.read(client=self.app.test_client())
+        self.read(slug='older-article')
         self.assertEqual(self.totals()["view_count"], 2)
         with self.app.app_context():
             older = posts.published_by_slug("older-article")
             self.assertEqual(engagement.metrics(older["id"])["view_count"], 1)
+
+    def test_completion_boundary_rejects_invalid_or_cross_origin_requests(self):
+        for payload in ({}, {'completed': False}, {'completed': 1}, {'completed': 'true'}, []):
+            self.assertEqual(self.client.put('/posts/latest-article/read', json=payload).status_code, 400)
+        self.assertEqual(self.client.put('/posts/latest-article/read', data='completed=true').status_code, 415)
+        self.assertEqual(self.client.get('/posts/latest-article/read').status_code, 405)
+        for headers in ({'Origin': 'https://example.net'}, {'Origin': 'null'}, {'Sec-Fetch-Site': 'same-site'}):
+            self.assertEqual(self.client.put('/posts/latest-article/read', json={'completed': True}, headers=headers).status_code, 403)
+        for slug in ('private-draft', 'missing'):
+            self.assertEqual(self.read(slug=slug).status_code, 404)
+        with self.app.app_context():
+            post = posts.get_edit(self.post_id)
+            posts.archive_post(self.post_id, post['version'])
+        self.assertEqual(self.read().status_code, 404)
+        self.assertEqual(self.totals()['view_count'], 0)
 
     def test_head_archive_draft_and_missing_requests_do_not_record_views(self):
         self.assertEqual(self.client.head("/").status_code, 200)
@@ -233,7 +257,7 @@ class EngagementTests(unittest.TestCase):
     def test_cookie_is_opaque_http_only_and_secure_in_production(self):
         app = self.application(PRODUCTION=True, COOKIE_SECURE=False)
         client = app.test_client()
-        response = client.get("/", base_url="https://blog.example")
+        response = client.put("/posts/latest-article/read", json={'completed': True}, base_url="https://blog.example")
         cookie_header = response.headers.get("Set-Cookie", "")
         for value in ("Secure", "HttpOnly", "SameSite=Lax", "Path=/"):
             self.assertIn(value, cookie_header)
@@ -245,7 +269,7 @@ class EngagementTests(unittest.TestCase):
             self.assertRegex(stored, r"^[0-9a-f]{64}$")
 
     def test_schema_reinitialization_and_application_restart_preserve_votes_and_views(self):
-        self.client.get("/")
+        self.read()
         self.vote()
         self.downvote()
         token = self.client.get_cookie(engagement.COOKIE).value
@@ -261,7 +285,7 @@ class EngagementTests(unittest.TestCase):
         self.assertEqual(self.totals(), {"view_count": 1, "upvote_count": 1, "downvote_count": 0})
 
     def test_permanent_deletion_cascades_engagement_records(self):
-        self.client.get("/")
+        self.read()
         self.vote()
         self.downvote()
         with self.app.app_context():

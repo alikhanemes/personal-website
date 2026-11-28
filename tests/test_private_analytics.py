@@ -60,6 +60,7 @@ class PrivateAnalyticsTests(unittest.TestCase):
 
     def test_metrics_only_available_to_verified_editor_tab(self):
         self.reader.get('/')
+        self.assertEqual(self.reader.put('/posts/measured-article/read', json={'completed': True}).status_code, 204)
         response = self.reader.put('/posts/measured-article/upvote', json={'upvoted': True})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(set(response.get_json()), {'upvotes', 'upvoted', 'downvoted'})

@@ -199,6 +199,7 @@ class StorageTests(unittest.TestCase):
         response = client.get('/posts/existing-article')
         self.assertEqual(response.status_code, 200)
         self.assertNotIn('view_count', response.get_data(as_text=True))
+        self.assertEqual(client.put('/posts/existing-article/read', json={'completed': True}).status_code, 204)
         response = client.put('/posts/existing-article/upvote', json={'upvoted': True},
                               headers={'Origin': 'http://localhost'})
         self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
@@ -230,6 +231,7 @@ class StorageTests(unittest.TestCase):
         replay.set_cookie('blog_visitor', visitor.value)
         writes = len(self.backend.calls)
         self.assertEqual(replay.get('/posts/existing-article').status_code, 200)
+        self.assertEqual(replay.put('/posts/existing-article/read', json={'completed': True}).status_code, 204)
         self.assertEqual(len(self.backend.calls), writes, 'A repeat view must not rewrite durable storage.')
         with restarted.app_context():
             metrics = posts.editor_list_posts()[0]

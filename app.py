@@ -120,8 +120,6 @@ def create_app(test_config=None):
     @app.get("/")
     def main():
         post = posts.latest_published()
-        if post:
-            engagement.record_view(post['id'])
         return render_template(
             "article.html", post=post, body=article_body(post) if post else "", active="main",
             engagement=engagement.public_summary(post['id']) if post else None,
@@ -129,14 +127,13 @@ def create_app(test_config=None):
 
     @app.get("/posts")
     def archive():
-        return render_template("posts.html", posts=posts.older_published(), active="posts")
+        return render_template("posts.html", posts=posts.all_published(), active="posts")
 
     @app.get("/posts/<slug>")
     def article(slug):
         post = posts.published_by_slug(slug)
         if post is None:
             abort(404)
-        engagement.record_view(post['id'])
         return render_template("article.html", post=post, body=article_body(post), active=None,
                                engagement=engagement.public_summary(post['id']))
 

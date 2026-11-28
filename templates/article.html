@@ -7,7 +7,7 @@
     <h1><a href="{{ url_for('article', slug=post.slug) }}">{{ post.title }}</a></h1>
     {% if post.published_at %}<time class="publication-date" datetime="{{ post.published_at }}">{{ post.date_label }}</time>{% else %}<p class="publication-date">Unpublished draft · Private preview</p>{% endif %}
   </header>
-  <div class="article-body">{{ body }}</div>
+  <div class="article-body">{{ body }}{% if engagement is defined and engagement and not private_preview %}<span class="article-end" data-article-end data-read-url="{{ url_for('completed_read', slug=post.slug) }}" aria-hidden="true"></span>{% endif %}</div>
   {% if engagement is defined and engagement and not private_preview %}
   <div class="article-engagement" role="group" aria-label="Article votes" data-upvote data-upvote-url="{{ url_for('upvote', slug=post.slug) }}" data-downvote-url="{{ url_for('downvote', slug=post.slug) }}">
     <button class="upvote-button" type="button" aria-pressed="{{ 'true' if engagement.upvoted else 'false' }}" aria-label="{{ 'Remove your upvote' if engagement.upvoted else 'Upvote this article' }} · {{ engagement.upvotes }} {{ 'upvote' if engagement.upvotes == 1 else 'upvotes' }}" disabled>
@@ -31,6 +31,6 @@
 {% endblock %}
 {% block extra_scripts %}
 {% if post and engagement is defined and engagement and not private_preview %}
-<script src="{{ url_for('static', filename='engagement.js') }}?v=engagement-4" defer></script>
+<script src="{{ url_for('static', filename='engagement.js') }}?v=completed-read-1" defer></script>
 {% endif %}
 {% endblock %}

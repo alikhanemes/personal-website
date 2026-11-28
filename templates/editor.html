@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Write · Alikhan Zarubay{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{{ url_for('editor_css', tab=editor_config.tabToken) }}&v=engagement-2">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('editor_css', tab=editor_config.tabToken) }}&v=image-crop-1">{% endblock %}
 {% block content %}
 <section class="writing-room" aria-label="Private article editor">
   <div class="writing-topline">
@@ -50,7 +50,7 @@
       <input id="image-alt" maxlength="1000" autocomplete="off">
       <label for="image-caption">Caption</label>
       <input id="image-caption" maxlength="2000" autocomplete="off">
-      <div class="image-actions"><button id="image-up" type="button">Move earlier</button><button id="image-down" type="button">Move later</button><button id="image-remove" type="button">Remove image</button></div>
+      <div class="image-actions"><button id="image-crop" type="button">Crop image</button><button id="image-up" type="button">Move earlier</button><button id="image-down" type="button">Move later</button><button id="image-remove" type="button">Remove image</button></div>
     </fieldset>
     <div class="editor-actions">
       <div id="save-status" role="status" aria-live="polite">Saved</div>
@@ -65,9 +65,22 @@
       <button id="restore-post" type="button" hidden>Restore to published</button>
       <button id="delete-post" type="button" class="danger-button">Permanently delete</button>
     </div>
-    <p class="editor-hint">Changes save automatically. Publish and Update are explicit. You can paste an image or use Image, then select it to edit its caption and alt text.</p>
+    <p class="editor-hint">Changes save automatically. Publish and Update are explicit. Paste an image with Ctrl+V or use Image, then select it to crop or add a caption. Captions appear in italics.</p>
   </div>
 </section>
+<dialog id="crop-dialog" class="editor-dialog crop-dialog" aria-labelledby="crop-title" aria-describedby="crop-hint">
+  <h2 id="crop-title">Crop image</h2>
+  <p id="crop-hint" class="editor-hint">Drag across the image to select an area, or adjust the edges below.</p>
+  <div class="crop-stage"><canvas aria-label="Drag to select the crop area. Use the edge sliders below for keyboard control."></canvas></div>
+  <p class="crop-size" data-crop-size aria-live="polite"></p>
+  <div class="crop-edges">
+    {% for edge in ['left', 'right', 'top', 'bottom'] %}
+    <label for="crop-{{ edge }}">Trim {{ edge }}<span><input id="crop-{{ edge }}" type="range" min="0" max="99" step="1" value="0" data-crop-edge="{{ edge }}"><output for="crop-{{ edge }}">0%</output></span></label>
+    {% endfor %}
+  </div>
+  <p data-crop-error role="alert"></p>
+  <div class="dialog-actions"><button type="button" data-crop-reset>Reset</button><button type="button" data-crop-cancel>Cancel</button><button type="button" data-crop-apply class="primary-button">Apply crop</button></div>
+</dialog>
 <dialog id="link-dialog" class="editor-dialog"><form method="dialog"><h2>Edit link</h2><label for="link-url">Web address or site path</label><input id="link-url" type="text" placeholder="https://example.com" autocomplete="off"><p id="link-error" role="alert"></p><div class="dialog-actions"><button value="cancel">Cancel</button><button id="remove-link" type="button">Remove link</button><button id="apply-link" type="button" class="primary-button">Apply link</button></div></form></dialog>
 <dialog id="publish-dialog" class="editor-dialog"><h2 id="publish-confirm-title">Publish this article?</h2><p id="publish-confirm-copy">It will appear on Main and have a public permanent URL.</p><label id="notify-choice" class="checkbox-label"><input id="notify-subscribers" type="checkbox"> <span>Notify email subscribers</span></label><p id="notify-choice-hint" class="editor-hint">Send a short email with this article’s permanent link. You can choose this only on its first publication.</p><div class="dialog-actions"><button id="cancel-publish" type="button">Keep writing</button><button id="confirm-publish" type="button" class="primary-button">Publish</button></div></dialog>
 <dialog id="post-state-dialog" class="editor-dialog"><h2 id="state-confirm-title"></h2><p id="state-confirm-copy"></p><div class="dialog-actions"><button id="cancel-state" type="button">Cancel</button><button id="confirm-state" type="button" class="primary-button"></button></div></dialog>

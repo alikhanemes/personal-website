@@ -1,6 +1,51 @@
 (() => {
   'use strict';
 
+  const end = document.querySelector('[data-article-end]');
+  if (end) {
+    let scrolled = false;
+    let saved = false;
+    let savingRead = false;
+    let attempts = 0;
+    let frame = 0;
+    async function checkEnd() {
+      frame = 0;
+      if (!scrolled || saved || savingRead || document.visibilityState !== 'visible') return;
+      // Wait for article images to settle so a late image cannot move the end.
+      if ([...end.parentElement.querySelectorAll('img')].some((img) => !img.complete)) return;
+      const bounds = end.getBoundingClientRect();
+      if (bounds.bottom > window.innerHeight || bounds.top < 0) return;
+      savingRead = true;
+      attempts += 1;
+      try {
+        const response = await fetch(end.dataset.readUrl, {
+          method: 'PUT', credentials: 'same-origin', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ completed: true }),
+          signal: AbortSignal.timeout(12000),
+        });
+        saved = response.ok;
+      } catch { /* Reading and voting remain available if analytics fail. */ }
+      finally {
+        savingRead = false;
+        if (!saved && attempts < 3) setTimeout(schedule, 2000 * attempts);
+      }
+    }
+    function schedule() {
+      if (!frame && !saved && attempts < 3) frame = requestAnimationFrame(checkEnd);
+    }
+    window.addEventListener('scroll', () => {
+      if (window.scrollY > 0) scrolled = true;
+      schedule();
+    }, { passive: true });
+    window.addEventListener('resize', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    end.parentElement.querySelectorAll('img').forEach((img) => {
+      img.addEventListener('load', schedule);
+      img.addEventListener('error', schedule);
+    });
+  }
+
   const countLabel = (count) => `${count.toLocaleString()} ${count === 1 ? 'upvote' : 'upvotes'}`;
 
   document.querySelectorAll('[data-upvote]').forEach((control) => {

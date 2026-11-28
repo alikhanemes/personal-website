@@ -87,7 +87,9 @@ def _visitor(*, create=False):
 
 def public_summary(post_id):
     """Expose the upvote total and own choices, never views/downvote totals."""
-    visitor = _visitor()
+    # Establish the same anonymous identity before a vote and a completion can
+    # arrive concurrently. This sets a cookie without recording a page view.
+    visitor = _visitor(create=request.method == "GET")
     row = get_db().execute("""
         SELECT (SELECT COUNT(*) FROM post_upvotes WHERE post_id = ?) AS upvotes,
                EXISTS(SELECT 1 FROM post_upvotes WHERE post_id = ? AND visitor_hash = ?) AS upvoted,
@@ -109,7 +111,7 @@ def metrics(post_id):
 
 def record_view(post_id):
     """Count a visitor once per article per 30 minutes, retaining no IP data."""
-    if request.method != "GET":
+    if request.method != "PUT":
         return
     visitor = _visitor(create=True)
     now = time.time()
@@ -201,6 +203,22 @@ def set_downvote(post_id, downvoted):
 
 
 def init_app(app):
+    @app.put("/posts/<slug>/read")
+    def completed_read(slug):
+        from posts import published_by_slug
+
+        _same_origin()
+        if not request.is_json:
+            abort(415, "Send an application/json request.")
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or payload.get("completed") is not True:
+            abort(400, "Article completion is required.")
+        post = published_by_slug(slug)
+        if post is None:
+            abort(404)
+        record_view(post["id"])
+        return "", 204
+
     @app.after_request
     def visitor_cookie(response):
         token = getattr(g, "new_visitor_cookie", None)

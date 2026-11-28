@@ -1,6 +1,7 @@
 import { Editor, Mark, Node, mergeAttributes } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { EditorState, NodeSelection } from '@tiptap/pm/state';
+import { imageFiles, cropImage } from './image-tools.js';
 
 // The server supplies this capability only after this tab has been verified.
 // It remains in this document's memory, never localStorage or sessionStorage.
@@ -175,14 +176,14 @@ editor = new Editor({
   editorProps: {
     attributes: { 'aria-label': 'Article body', role: 'textbox', 'aria-multiline': 'true', spellcheck: 'true' },
     handlePaste(view, event) {
-      const files = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith('image/'));
+      const files = imageFiles(event.clipboardData);
       if (!files.length) return false;
       event.preventDefault();
       uploadImages(files).catch(report);
       return true;
     },
     handleDrop(view, event) {
-      const files = [...(event.dataTransfer?.files || [])].filter((file) => file.type.startsWith('image/'));
+      const files = imageFiles(event.dataTransfer);
       if (!files.length) return false;
       event.preventDefault();
       const position = view.posAtCoords({ left: event.clientX, top: event.clientY });
@@ -382,7 +383,7 @@ async function prepareImage(file) {
 
 async function uploadImages(files) {
   if (!current || busy) return;
-  busy = true;
+  mutationBusy(true);
   $('#insert-image').disabled = true;
   $('#post-picker').disabled = true;
   $('#new-post').disabled = true;
@@ -391,23 +392,53 @@ async function uploadImages(files) {
   try {
     for (const file of files) {
       if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) throw new Error('Choose a PNG, JPEG, or WebP image.');
-      const prepared = await prepareImage(file);
-      if (prepared.size > (config.maxImageBytes || 8 * 1024 * 1024)) throw new Error('That image is too large. Choose an image smaller than 8 MiB.');
-      status('Uploading image…');
-      const data = new FormData();
-      data.append('file', prepared, prepared.name || 'clipboard-image.png');
-      const result = await json('/uploads', { method: 'POST', body: data });
-      const id = result.id || result.uploadId || result.upload?.id;
-      if (!id) throw new Error('The server did not return an image ID.');
+      const id = await uploadImage(file);
       editor.chain().focus().insertContent({ type: 'image', attrs: { uploadId: id, alt: '', caption: '' } }).run();
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'image' && node.attrs.uploadId === id) editor.commands.setNodeSelection(pos);
+      });
     }
     await save();
   } finally {
-    busy = false;
+    mutationBusy(false);
     $('#insert-image').disabled = false;
     $('#post-picker').disabled = false;
     $('#new-post').disabled = false;
     updateMeta();
+  }
+}
+
+async function uploadImage(file) {
+  const prepared = await prepareImage(file);
+  if (prepared.size > (config.maxImageBytes || 8 * 1024 * 1024)) throw new Error('That image is too large. Choose an image smaller than 8 MiB.');
+  status('Uploading image…');
+  const data = new FormData();
+  data.append('file', prepared, prepared.name || 'clipboard-image.png');
+  const result = await json('/uploads', { method: 'POST', body: data });
+  const id = result.id || result.uploadId || result.upload?.id;
+  if (!id) throw new Error('The server did not return an image ID.');
+  return id;
+}
+
+async function cropSelectedImage() {
+  const selection = editor.state.selection;
+  if (!current || busy || !(selection instanceof NodeSelection) || selection.node.type.name !== 'image') return;
+  const { from, node } = selection;
+  const postId = current.id;
+  mutationBusy(true);
+  message();
+  try {
+    const file = await cropImage(await mediaBlob(node.attrs.uploadId));
+    if (!file) { status(savedStatus()); return; }
+    const id = await uploadImage(file);
+    if (current.id !== postId || editor.state.doc.nodeAt(from)?.attrs.uploadId !== node.attrs.uploadId) {
+      throw new Error('The selected image changed. Select it again to crop.');
+    }
+    editor.chain().setNodeSelection(from).updateAttributes('image', { uploadId: id }).run();
+    await save();
+  } finally {
+    mutationBusy(false);
+    editor.commands.focus();
   }
 }
 
@@ -722,7 +753,7 @@ $('#post-picker').addEventListener('change', (event) => { if (event.target.value
 $('#new-post').addEventListener('click', newPost);
 $('#retry-save').addEventListener('click', () => save().then(() => message()).catch(report));
 $('#reload-post').addEventListener('click', async () => {
-  if (!current) return;
+  if (!current || busy) return;
   try { displayPost(postFrom(await json(`/posts/${current.id}`))); } catch (error) { report(error); }
 });
 $('#insert-image').addEventListener('click', () => $('#image-picker').click());
@@ -732,6 +763,7 @@ $('#image-caption').addEventListener('input', (event) => { if (!busy) editor.com
 $('#image-up').addEventListener('click', () => { if (!busy) moveImage(-1); });
 $('#image-down').addEventListener('click', () => { if (!busy) moveImage(1); });
 $('#image-remove').addEventListener('click', () => { if (!busy) editor.chain().focus().deleteSelection().run(); });
+$('#image-crop').addEventListener('click', () => cropSelectedImage().catch(report));
 $('#preview-post').addEventListener('click', preview);
 $('#close-preview').addEventListener('click', () => { $('#preview-dialog').close(); $('#preview-frame').srcdoc = ''; });
 $('#publish-post').addEventListener('click', () => {

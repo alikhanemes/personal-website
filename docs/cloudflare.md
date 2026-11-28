@@ -132,11 +132,23 @@ the engagement module alongside the Flask routes.
 
 Views and downvote totals are private in the authenticated `/shygarma` article
 list. Public pages and voting APIs expose only upvote totals and the visitor's
-own upvote/downvote state. Reading the featured article on Main or opening an
-article permalink counts one view per browser, per article, per 30 minutes.
-HEAD requests and repeat reads in that window
-do not increment totals or rewrite durable storage. Views begin at zero when the
-feature is first installed; historical traffic cannot be reconstructed.
+own upvote/downvote state. A view requires scrolling until the end of the article
+body is visible in the active tab, after its images have loaded. Opening Main or
+an article permalink alone does not count. JavaScript sends a same-origin JSON
+PUT to `/posts/<slug>/read`; the server counts at most one completion per browser,
+per article, per 30 minutes. The endpoint returns no metrics. This is a browser
+completion signal, not proof that a human read the text or bot-resistant analytics.
+HEAD requests and repeat completions in that window do not increment totals or
+rewrite durable storage. Existing totals are preserved; historical traffic cannot
+be reclassified by the new completion rule.
+
+The private editor accepts PNG, JPEG and WebP images from clipboard files/items,
+file selection or drag-and-drop. Selecting an image reveals Crop image. The crop
+dialog supports pointer selection and keyboard-accessible edge sliders. Applying
+uploads a new image and changes only that selected image's reference, retaining
+caption/alt text and allowing Undo to restore the original. Published images
+remain unchanged until Update. Captions render in italics in the editor and on
+public/preview pages.
 
 Anonymous visitors can choose one upvote or downvote per article using a browser
 cookie. Choosing the other direction replaces the previous vote; clicking the

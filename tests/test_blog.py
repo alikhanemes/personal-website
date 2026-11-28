@@ -135,7 +135,10 @@ class BlogTests(unittest.TestCase):
         markup = archive.get_data(as_text=True)
         self.assertIn(records[OLDER_SLUG]["title"], markup)
         self.assertIn("/posts/" + OLDER_SLUG, Document(markup).links)
-        self.assertNotIn(records[LATEST_SLUG]["title"], markup)
+        latest_link = next(element for element in Document(markup).elements
+                           if element['tag'] == 'a' and element['text'] == records[LATEST_SLUG]['title'])
+        self.assertEqual(latest_link['attrs']['href'], '/')
+        self.assertLess(markup.index(records[LATEST_SLUG]['title']), markup.index(records[OLDER_SLUG]['title']))
         self.assertNotIn(records[DRAFT_SLUG]["title"], markup)
 
         for slug in (LATEST_SLUG, OLDER_SLUG):
@@ -156,7 +159,7 @@ class BlogTests(unittest.TestCase):
         self.assertNotIn("Private draft title", main)
         archive = self.client.get("/posts").get_data(as_text=True)
         self.assertLess(archive.index("First tied title"), archive.index("Oldest title"))
-        self.assertNotIn("Second tied title", archive)
+        self.assertLess(archive.index("Second tied title"), archive.index("First tied title"))
         self.assertNotIn("Private draft title", archive)
         self.assertEqual(self.client.get("/posts/private-draft").status_code, 404)
 
@@ -179,7 +182,7 @@ class BlogTests(unittest.TestCase):
         self.assertIn("Precisely newest title", main)
         self.assertIn("A complete article body.", main)
         archive = self.client.get("/posts").get_data(as_text=True)
-        self.assertNotIn("Precisely newest title", archive)
+        self.assertLess(archive.index("Precisely newest title"), archive.index("Offset equivalent title"))
         self.assertLess(archive.index("Offset equivalent title"), archive.index("Precisely older title"))
 
     def test_header_links_to_subscription_and_telegram_is_configurable(self):

@@ -132,9 +132,9 @@ def latest_published():
     ).fetchone())
 
 
-def older_published():
+def all_published():
     return [_post(row) for row in get_db().execute(
-        f"SELECT * FROM posts WHERE published_at IS NOT NULL AND archived_at IS NULL {PUBLIC_ORDER} LIMIT -1 OFFSET 1"
+        f"SELECT * FROM posts WHERE published_at IS NOT NULL AND archived_at IS NULL {PUBLIC_ORDER}"
     ).fetchall()]
 
 

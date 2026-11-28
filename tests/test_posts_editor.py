@@ -58,7 +58,7 @@ class EditorStorageTests(unittest.TestCase):
         self.assertEqual(posts.get_edit(edit["id"])["title"], "Newest save")
         self.assertIsNone(posts.latest_published())
         self.assertIsNone(posts.published_by_slug(edit["slug"]))
-        self.assertEqual(posts.older_published(), [])
+        self.assertEqual(posts.all_published(), [])
 
     def test_explicit_publish_changes_main_and_update_preserves_date_and_url(self):
         posts.create_post("prior-main", "Prior Main", body("Prior body"), "2030-01-01T00:00:00Z")
@@ -69,7 +69,7 @@ class EditorStorageTests(unittest.TestCase):
             posts.publish_edit(edit["id"], 0)
         published = posts.publish_edit(edit["id"], saved["version"])
         self.assertEqual(posts.latest_published()["slug"], edit["slug"])
-        self.assertEqual(posts.older_published()[0]["slug"], "prior-main")
+        self.assertEqual([post['slug'] for post in posts.all_published()], [edit['slug'], 'prior-main'])
         first_timestamp = published["published_at"]
         saved_update = posts.save_edit(edit["id"], "Working update", body("Unpublished changed body"), published["version"])
         public_before_update = posts.published_by_slug(edit["slug"])
